@@ -54,6 +54,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 <section id="p1">
  <div id="setup"><div class="box hide" id="rsm"><p id="rsmt" style="margin:0 0 10px"></p><div class="acts"><button class="pri" id="rsb">続きから再開</button><button id="rsd">破棄</button></div></div><div class="box"><label>出題する単語帳（複数選択できます）</label><div id="sel" class="chk"></div>
+  <div id="gfs" class="hide"><label>分類で絞る（オフにした分類は出題されません）</label><div class="chk" style="margin:0 0 4px"></div><button class="gfa" style="padding:4px 10px;font-size:13px;margin-bottom:8px">すべて選択</button></div>
   <div class="row">
    <div><label>開始番号</label><input type="number" id="from" min="1" value="1"></div>
    <div><label>終了番号</label><input type="number" id="to" min="1" value="10"></div>
@@ -170,6 +171,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   <label style="margin-top:10px">範囲（複数選べます）</label>
   <div id="ixs" class="chk" style="margin:0 0 6px"></div>
   <button id="ixall" style="padding:4px 10px;font-size:13px;margin-bottom:10px">すべて選択／解除</button>
+  <div id="gfi" class="hide"><label>分類で絞る</label><div class="chk" style="margin:0 0 4px"></div><button class="gfa" style="padding:4px 10px;font-size:13px;margin-bottom:10px">すべて選択</button></div>
   <div class="row">
    <div><label>並び順</label><select id="ixo"><option value="no">番号順</option><option value="abc">ABC順</option></select></div>
    <div><label>表示</label><select id="ixf"><option value="all">すべて</option><option value="ok">覚えた</option><option value="ng">まだ</option></select></div>
@@ -186,6 +188,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <script>
 const KEY="tangocho:v2",OK=/^(○|〇|◯|✓|✔|1|y|yes|true|済|覚えた)$/i;
 let books=[],cur=0,sel=new Set([0]),Q=[],pos=0,missed=[],rev=false,flipped=false;
+let gOff=new Set(),PWn="";
 const $=id=>document.getElementById(id);
 const W=()=>books[cur].words;
 const norm=s=>String(s).trim().toLowerCase();
@@ -196,9 +199,39 @@ function load(){try{const s=localStorage.getItem(KEY);if(s){const o=JSON.parse(s
  if(cur>=books.length||cur<0)cur=0;sel=new Set([...sel].filter(i=>i<books.length));if(!sel.size)sel.add(cur)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({books,cur,sel:[...sel],dirty}))}catch(e){}}
 function renderBooks(){const s=$("bk");s.innerHTML="";books.forEach((b,i)=>{const o=document.createElement("option");o.value=i;o.textContent=b.name+"（"+b.words.length+"語）";s.append(o)});s.value=cur;$("nm").value=books[cur].name}
-function pool(){const p=[];books.forEach((b,bi)=>{if(sel.has(bi))b.words.forEach((w,i)=>p.push({w,n:i+1,bk:b.name}))});return p}
-function renderSel(){const d=$("sel");d.innerHTML="";books.forEach((b,i)=>{const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.checked=sel.has(i);c.onchange=()=>{if(c.checked)sel.add(i);else sel.delete(i);if(!sel.size){sel.add(i);c.checked=true}save();$("from").value=1;$("to").value=pool().length||1;refresh()};l.append(c,b.name+"（"+b.words.length+"）");d.append(l)})}
-function refresh(){renderResume();const p=pool(),n=p.length;$("total").textContent="選択中："+n+"語（覚えた："+p.filter(x=>x.w.k).length+"語）";if(!(+$("to").value>=1)||+$("to").value>n)$("to").value=n||1}
+function pool(){const p=[];books.forEach((b,bi)=>{if(sel.has(bi))b.words.forEach((w,i)=>{if(w.g&&gOff.has(w.g))return;p.push({w,n:i+1,bk:b.name})})});return p}
+const PK=new Set();
+function pickerSync(box,set){
+ box.querySelectorAll("input[data-i]").forEach(c=>{c.checked=set.has(+c.dataset.i)});
+ box.querySelectorAll("input[data-gi]").forEach(c=>{const ids=c.dataset.gi.split(",").map(Number),n=ids.filter(i=>set.has(i)).length;c.checked=n==ids.length;c.indeterminate=n>0&&n<ids.length})}
+function pickerBuild(box,set,cb){
+ box.innerHTML="";const groups=[],map=new Map();
+ books.forEach((b,i)=>{const k=b.src||"";if(!k){groups.push({src:"",items:[i]});return}if(!map.has(k)){const g={src:k,items:[]};map.set(k,g);groups.push(g)}map.get(k).items.push(i)});
+ const mk=i=>{const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.dataset.i=i;
+  c.onchange=()=>{if(c.checked)set.add(i);else set.delete(i);if(!set.size)set.add(i);pickerSync(box,set);cb()};l.append(c,books[i].name+"（"+books[i].words.length+"）");return l};
+ groups.forEach(g=>{
+  if(!g.src||g.items.length<2){g.items.forEach(i=>box.append(mk(i)));return}
+  const d=document.createElement("details");d.style.flexBasis="100%";d.open=PK.has(g.src);d.ontoggle=()=>{if(d.open)PK.add(g.src);else PK.delete(g.src)};
+  const sm=document.createElement("summary");sm.style.cssText="cursor:pointer;display:flex;gap:6px;align-items:center";
+  const gc=document.createElement("input");gc.type="checkbox";gc.dataset.gi=g.items.join(",");gc.onclick=e=>e.stopPropagation();
+  gc.onchange=()=>{if(gc.checked)g.items.forEach(i=>set.add(i));else g.items.forEach(i=>set.delete(i));if(!set.size)set.add(g.items[0]);pickerSync(box,set);cb()};
+  const tx=document.createElement("span");tx.textContent="📁 "+g.src+"（"+g.items.length+"シート／"+g.items.reduce((a,i)=>a+books[i].words.length,0)+"語）";
+  sm.append(gc,tx);d.append(sm);
+  const inner=document.createElement("div");inner.className="chk";inner.style.cssText="margin:6px 0 6px 22px";g.items.forEach(i=>inner.append(mk(i)));d.append(inner);box.append(d)});
+ pickerSync(box,set)}
+function renderGF(id,set,cb){const box=$(id),ls=box.querySelector(".chk"),cnt=new Map();
+ [...set].sort((a,b)=>a-b).forEach(i=>books[i]&&books[i].words.forEach(w=>{if(w.g)cnt.set(w.g,(cnt.get(w.g)||0)+1)}));
+ if(!cnt.size){box.classList.add("hide");return}box.classList.remove("hide");
+ const sig=JSON.stringify([...cnt]);
+ if(ls.dataset.sig!==sig){ls.dataset.sig=sig;ls.innerHTML="";
+  cnt.forEach((n,g)=>{const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.dataset.g=g;
+   c.onchange=()=>{if(c.checked)gOff.delete(g);else gOff.add(g);if([...cnt.keys()].every(k=>gOff.has(k)))gOff.delete(g);UI.goff=[...gOff];saveUI();renderGF(id,set,cb);cb()};
+   l.append(c,g+"（"+n+"）");ls.append(l)})}
+ ls.querySelectorAll("input").forEach(c=>{c.checked=!gOff.has(c.dataset.g)});
+ box.querySelector(".gfa").onclick=()=>{cnt.forEach((n,g)=>gOff.delete(g));UI.goff=[...gOff];saveUI();renderGF(id,set,cb);cb()}}
+const gfSetup=()=>{$("from").value=1;$("to").value=pool().length||1;refresh()};
+function renderSel(){pickerBuild($("sel"),sel,()=>{save();gfSetup()})}
+function refresh(){renderResume();renderGF("gfs",sel,gfSetup);const p=pool(),n=p.length;$("total").textContent="選択中："+n+"語（覚えた："+p.filter(x=>x.w.k).length+"語）";if(!(+$("to").value>=1)||+$("to").value>n)$("to").value=n||1}
 function all(){renderBooks();renderSel();renderRk();banner();refresh();renderList();renderVoice();if(!$("p3").classList.contains("hide"))renderIndex()}
 $("bk").onchange=()=>{cur=+$("bk").value;save();all()};
 function show(t){$("p1").classList.toggle("hide",t!=1);$("p2").classList.toggle("hide",t!=2);$("p3").classList.toggle("hide",t!=3);$("t1").classList.toggle("on",t==1);$("t2").classList.toggle("on",t==2);$("t3").classList.toggle("on",t==3);all()}
@@ -284,12 +317,12 @@ $("bren").onclick=()=>{const n=$("nm").value.trim();if(!n)return;if(books.some((
 twice("bdel",()=>{books.splice(cur,1);if(!books.length)books=[{name:"単語帳",words:[]}];cur=0;save();say("削除しました");all()});
 twice("dd",()=>{const seen=new Set(),out=[];let n=0;W().forEach(w=>{const k=nk(w);if(seen.has(k)){n++;return}seen.add(k);out.push(w)});books[cur].words=out;save();say(n?"重複（単語と意味が同じもの）"+n+"件の、後から登録した方を削除しました":"重複はありません");all()});
 twice("reset",()=>{W().forEach(w=>w.k=false);save();say("この単語帳の記録をリセットしました");all()});
-$("exp").onclick=async()=>{const q=x=>/[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;const s=["単語,意味,品詞,例文,例文訳,覚えた,読み方,発音記号"].concat(W().map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||""].map(q).join(","))).join("\n");try{await navigator.clipboard.writeText(s);say("CSV形式でコピーしました")}catch(e){prompt("コピーしてください",s)}};
+$("exp").onclick=async()=>{const q=x=>/[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;const s=["単語,意味,品詞,例文,例文訳,覚えた,読み方,発音記号,分類"].concat(W().map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||"",w.g||""].map(q).join(","))).join("\n");try{await navigator.clipboard.writeText(s);say("CSV形式でコピーしました")}catch(e){prompt("コピーしてください",s)}};
 
 function ingest(wb,rep){const keep=books[cur].name,next=rep?[]:books,msg=[];let tot=0;
  wb.SheetNames.forEach(nm=>{const rows=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:"",raw:false});
   if(rows[0]&&/^(単語|word|表|front)$/i.test(String(rows[0][0]).trim()))rows.shift();
-  const old=books.find(b=>b.name==nm),b=rep||!old?{name:nm,words:[]}:old;
+  const old=books.find(b=>b.name==nm),b=rep||!old?{name:nm,words:[],src:PWn}:old;
   const seen=new Set(rep?[]:b.words.map(nk)),oldK=new Map(old?old.words.map(w=>[nk(w),w.k]):[]);let n=0,d=0;
   rows.forEach(r=>{const f=String(r[0]).trim(),m=String(r[1]||"").trim();if(!f||!m)return;const key=norm(f)+"\u0001"+norm(m);if(seen.has(key)){d++;return}seen.add(key);
    let k=OK.test(String(r[2]||"").trim());if(rep&&!k&&oldK.get(key))k=true;b.words.push({f,b:m,k});n++});
@@ -306,19 +339,19 @@ $("expx").onclick=async()=>{if(typeof XLSX=="undefined"){say("Excel書き出し�
  const d=window.claude&&claude.use?await claude.use("downloads"):null;if(!d){say("この環境では保存機能を使えません。「CSVをコピー」をご利用ください");return}
  const wb=XLSX.utils.book_new(),used=new Set();
  books.forEach((b,i)=>{let nm=b.name.replace(/[\\\/\?\*\[\]:]/g,"_").slice(0,31)||"Sheet"+(i+1);while(used.has(nm.toLowerCase()))nm=nm.slice(0,28)+"_"+i;used.add(nm.toLowerCase());
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["単語","意味","品詞","例文","例文訳","覚えた","読み方","発音記号"]].concat(b.words.map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||""]))),nm)});
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["単語","意味","品詞","例文","例文訳","覚えた","読み方","発音記号","分類"]].concat(b.words.map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||"",w.g||""]))),nm)});
  const out=XLSX.write(wb,{type:"array",bookType:"xlsx"});
  try{await d.save({filename:"単語帳.xlsx",data:new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})});say("書き出しました。元のExcelと置き換えて保存してください")}catch(x){say(x&&x.code=="declined"?"保存をキャンセルしました":"保存できませんでした")}};
 let PW=null;
-function readRows(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:"",raw:false});const base=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]).s.r+1:1;rows.forEach((r,i)=>{r.rn=base+i});const h=(rows[0]||[]).map(x=>String(x).trim());const hasH=/^(単語|熟語|複合名詞|word|表|front)$/i.test(h[0]||"");if(hasH)rows.shift();const ix=n=>hasH?h.findIndex(x=>n.test(x)):-1;return{rows,k:ix(/^覚えた$/),r:ix(/^(読み方|読み上げ|発音|reading)$/i),i:ix(/^(発音記号|ipa)$/i)}}
+function readRows(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:"",raw:false});const base=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]).s.r+1:1;rows.forEach((r,i)=>{r.rn=base+i});const h=(rows[0]||[]).map(x=>String(x).trim());const hasH=/^(単語|熟語|複合名詞|word|表|front)$/i.test(h[0]||"");if(hasH)rows.shift();const ix=n=>hasH?h.findIndex(x=>n.test(x)):-1;return{rows,k:ix(/^覚えた$/),r:ix(/^(読み方|読み上げ|発音|reading)$/i),i:ix(/^(発音記号|ipa)$/i),g:ix(/^(分類|グループ|カテゴリ|カテゴリー|group|category)$/i)}}
 function ingest(wb,rep,names){const keep=books[cur].name,next=rep?[]:books,msg=[];let tot=0;
- names.forEach(nm=>{const R=readRows(wb.Sheets[nm]),rows=R.rows,ki=R.k,ri=R.r,ii=R.i;
-  const old=books.find(b=>b.name==nm),b=rep||!old?{name:nm,words:[]}:old;
+ names.forEach(nm=>{const R=readRows(wb.Sheets[nm]),rows=R.rows,ki=R.k,ri=R.r,ii=R.i,gi=R.g;
+  const old=books.find(b=>b.name==nm),b=rep||!old?{name:nm,words:[],src:PWn}:old;
   const seen=new Set(rep?[]:b.words.map(nk)),oldK=new Map(old?old.words.map(w=>[nk(w),w.k]):[]);let n=0,d=0;
-  const g=(r,i)=>i!=ki&&i!=ri&&i!=ii&&r[i]!=null?String(r[i]).trim():"";const oldX=new Map(old?old.words.map(w=>[nk(w),w]):[]);
+  const g=(r,i)=>i!=ki&&i!=ri&&i!=ii&&i!=gi&&r[i]!=null?String(r[i]).trim():"";const oldX=new Map(old?old.words.map(w=>[nk(w),w]):[]);
   rows.forEach(r=>{const f=String(r[0]).trim(),m=String(r[1]||"").trim();if(!f||!m)return;const key=norm(f)+"\u0001"+norm(m);if(seen.has(key)){d++;return}seen.add(key);
    let k=ki>=0&&OK.test(String(r[ki]||"").trim());if(rep&&!k&&oldK.get(key))k=true;
-   const o=rep?oldX.get(key):null;b.words.push({f,b:m,k,p:g(r,2),e:g(r,3),j:g(r,4),r:(ri>=0?String(r[ri]||"").trim():"")||(o&&o.r)||"",i:(ii>=0?String(r[ii]||"").trim():"")||(o&&o.i)||"",rn:r.rn});n++});
+   const o=rep?oldX.get(key):null;b.words.push({f,b:m,k,p:g(r,2),e:g(r,3),j:g(r,4),r:(ri>=0?String(r[ri]||"").trim():"")||(o&&o.r)||"",i:(ii>=0?String(r[ii]||"").trim():"")||(o&&o.i)||"",g:gi>=0?String(r[gi]||"").trim():((o&&o.g)||""),rn:r.rn});n++});
   tot+=n;if(rep||!old)next.push(b);msg.push("・"+nm+"："+n+"語"+(rep?"":"追加")+(d?"（単語と意味が同じ重複"+d+"件はスキップ）":""))});
  if(!tot){say("読み込める単語がありませんでした（1列目＝単語、2列目＝意味）");return}
  if(rep){books=next;cur=Math.max(0,books.findIndex(b=>b.name==keep));sel=new Set([cur])}
@@ -326,7 +359,7 @@ function ingest(wb,rep,names){const keep=books[cur].name,next=rep?[]:books,msg=[
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;if(typeof XLSX=="undefined"){say("Excel読み込みの部品を取得できませんでした。通信状況を確認してください");e.target.value="";return}
  const fr=new FileReader();fr.onload=()=>{try{let wb;if(/\.(csv|txt)$/i.test(f.name)){let s;try{s=new TextDecoder("utf-8",{fatal:true}).decode(fr.result)}catch(x){s=new TextDecoder("shift_jis").decode(fr.result)}
   wb=XLSX.read(s.replace(/^\uFEFF/,""),{type:"string",raw:true});const nm=f.name.replace(/\.\w+$/,"");wb.Sheets[nm]=wb.Sheets[wb.SheetNames[0]];wb.SheetNames=[nm]}else wb=XLSX.read(new Uint8Array(fr.result),{type:"array"});
-  PW=wb;const l=$("shl");l.innerHTML="";wb.SheetNames.forEach(nm=>{const lb=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=nm;c.checked=nm!="テスト";lb.append(c,nm);l.append(lb)});$("shs").classList.remove("hide");say("シートを選んで「選んだシートを読み込む」を押してください")}catch(x){say("読み込めませんでした。ファイル形式を確認してください")}e.target.value=""};fr.readAsArrayBuffer(f)};
+  PW=wb;PWn=f.name.replace(/\.\w+$/,"");const l=$("shl");l.innerHTML="";wb.SheetNames.forEach(nm=>{const lb=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=nm;c.checked=nm!="テスト";lb.append(c,nm);l.append(lb)});$("shs").classList.remove("hide");say("シートを選んで「選んだシートを読み込む」を押してください")}catch(x){say("読み込めませんでした。ファイル形式を確認してください")}e.target.value=""};fr.readAsArrayBuffer(f)};
 $("go").onclick=()=>{if(!PW)return;const names=[...$("shl").querySelectorAll("input:checked")].map(c=>c.value);if(!names.length){say("シートを1つ以上選んでください");return}
  const rep=document.querySelector("input[name=mode]:checked").value=="rep";ingest(PW,rep,names);PW=null;$("shs").classList.add("hide")};
 $("ddall").onclick=()=>{const m=new Map();books.forEach(b=>b.words.forEach((w,i)=>{const k=nk(w);if(!m.has(k))m.set(k,[]);m.get(k).push(b.name+" "+(i+1)+"番")}));const r=[...m].filter(x=>x[1].length>1).map(x=>"・"+x[0].replace("\u0001"," ／ ")+"："+x[1].join("、"));say(r.length?"重複が"+r.length+"件あります\n"+r.join("\n"):"全シートで重複はありません")};
@@ -334,7 +367,7 @@ $("expx").onclick=async()=>{if(typeof XLSX=="undefined"){say("Excel書き出し�
  const d=window.claude&&claude.use?await claude.use("downloads"):null;if(!d){say("この環境では保存機能を使えません。「CSVをコピー」をご利用ください");return}
  const wb=XLSX.utils.book_new(),used=new Set();
  books.forEach((b,i)=>{let nm=b.name.replace(/[\\\/\?\*\[\]:]/g,"_").slice(0,31)||"Sheet"+(i+1);while(used.has(nm.toLowerCase()))nm=nm.slice(0,28)+"_"+i;used.add(nm.toLowerCase());
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["単語","意味","品詞","例文","例文訳","覚えた","読み方","発音記号"]].concat(b.words.map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||""]))),nm)});
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["単語","意味","品詞","例文","例文訳","覚えた","読み方","発音記号","分類"]].concat(b.words.map(w=>[w.f,w.b,w.p||"",w.e||"",w.j||"",w.k?"○":"",w.r||"",w.i||"",w.g||""]))),nm)});
  const out=XLSX.write(wb,{type:"array",bookType:"xlsx"});
  try{await d.save({filename:"単語帳.xlsx",data:new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})});say("書き出しました（マクロは含まれません）。元の.xlsmは残しておいてください")}catch(x){say(x&&x.code=="declined"?"保存をキャンセルしました":"保存できませんでした")}};
 function renderRk(){const s=$("rk"),v=s.value;s.innerHTML="";books.forEach((b,i)=>{const o=document.createElement("option");o.value=i;o.textContent=b.name;s.append(o)});s.value=v!==""&&+v<books.length?v:cur}
@@ -416,7 +449,7 @@ let ixSel=null,ixTm=null,ixRows=[],ixShown=new Set();
 const ixKey=f=>String(f).toLowerCase().replace(/^[^a-z0-9]+/,"");
 const ixLetter=f=>{const c=ixKey(f).charAt(0);return/[a-z]/.test(c)?c.toUpperCase():"#"};
 function ixItems(){const q=$("ix").value.trim().toLowerCase(),f=$("ixf").value,bs=[...ixSel].filter(i=>books[i]).sort((a,b)=>a-b);let a=[],total=0;
- bs.forEach(bi=>books[bi].words.forEach((w,i)=>{total++;a.push({w,n:i+1,bk:books[bi].name,bi})}));
+ bs.forEach(bi=>books[bi].words.forEach((w,i)=>{if(w.g&&gOff.has(w.g))return;total++;a.push({w,n:i+1,bk:books[bi].name,bi})}));
  if(q)a=a.filter(x=>String(x.w.f).toLowerCase().includes(q)||String(x.w.b).toLowerCase().includes(q));
  if(f=="ok")a=a.filter(x=>x.w.k);else if(f=="ng")a=a.filter(x=>!x.w.k);
  if($("ixo").value=="abc")a.sort((x,y)=>ixKey(x.w.f).localeCompare(ixKey(y.w.f),"en")||x.bi-y.bi||x.n-y.n);
@@ -426,22 +459,21 @@ function hl(el,s,f){const core=String(f).replace(/\(.*?\)|（.*?）/g,"").trim()
  el.append(s.slice(0,m.index));const sp=document.createElement("span");sp.style.cssText="font-weight:700;text-decoration:underline";sp.textContent=m[0];el.append(sp,s.slice(m.index+m[0].length))}
 function renderIndex(){const sb=$("ixs");
  ixSel=new Set([...(ixSel||[cur])].filter(i=>i<books.length));if(!ixSel.size)ixSel.add(cur<books.length?cur:0);
- const sig=books.map(b=>b.name).join("\u0001");
- if(sb.dataset.sig!==sig){sb.dataset.sig=sig;sb.innerHTML="";books.forEach((b,i)=>{const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.dataset.i=i;
-  c.onchange=()=>{if(c.checked)ixSel.add(i);else ixSel.delete(i);if(!ixSel.size){ixSel.add(i);c.checked=true}renderIndex()};l.append(c,b.name);sb.append(l)})}
- sb.querySelectorAll("input").forEach(c=>{c.checked=ixSel.has(+c.dataset.i)});
+ const sig=books.map(b=>b.name+"\u0002"+(b.src||"")+"\u0002"+b.words.length).join("\u0001");
+ if(sb.dataset.sig!==sig){sb.dataset.sig=sig;pickerBuild(sb,ixSel,()=>renderIndex())}else pickerSync(sb,ixSel);
+ renderGF("gfi",ixSel,()=>renderIndex());
  const{a:items,total}=ixItems(),abc=$("ixo").value=="abc",allB=ixSel.size>1,t=$("ixt");t.innerHTML="";ixRows=[];
- const first={};let lastBk=null,lastL=null;
+ const first={};let lastBk=null,lastL=null,lastG=null;
  const hdr=txt=>{const r=t.insertRow(),c=r.insertCell();c.colSpan=6;c.style.cssText="background:var(--bg);font-weight:600;padding:4px 6px;color:var(--mu)";c.textContent=txt;return r};
  if(!items.length){const r=t.insertRow(),c=r.insertCell();c.colSpan=6;c.style.cssText="padding:14px;text-align:center;color:var(--mu)";c.textContent="該当する単語がありません"}
  items.forEach(x=>{const w=x.w,L=ixLetter(w.f);let tg=null;
   if(abc){if(L!==lastL){const h=hdr(L);tg=h;if(!(L in first))first[L]=h;lastL=L}}
-  else if(allB&&x.bk!==lastBk){const h=hdr("📒 "+x.bk);lastBk=x.bk;if(!(L in first))first[L]=h}
+  else{if(allB&&x.bk!==lastBk){const h=hdr("📒 "+x.bk);lastBk=x.bk;lastG=null;if(!(L in first))first[L]=h}if(w.g&&w.g!==lastG){hdr("🏷 "+w.g);lastG=w.g}}
   const r=t.insertRow();if(!(L in first))first[L]=r;ixRows.push([ixKey(w.f),tg||r,r]);
   const c0=r.insertCell();c0.className="n";c0.textContent=x.n;
   const hm=$("ixh").value,key=x.bk+"\u0001"+nk(w),hs=[];
   const c1=r.insertCell();c1.style.cssText="word-break:normal;overflow-wrap:normal;padding-right:8px";const b=document.createElement("div");b.style.fontWeight="600";b.textContent=w.f;c1.append(b);if(hm=="w")hs.push(b);
-  const sub=[ipaT(w.i),abc&&allB?x.bk:""].filter(Boolean).join(" ・ ");if(sub){const d=document.createElement("div");d.className="mu";d.style.fontSize="12px";d.textContent=sub;c1.append(d);if(hm=="w"&&w.i)hs.push(d)}
+  const sub=[ipaT(w.i),abc&&w.g?w.g:"",abc&&allB?x.bk:""].filter(Boolean).join(" ・ ");if(sub){const d=document.createElement("div");d.className="mu";d.style.fontSize="12px";d.textContent=sub;c1.append(d);if(hm=="w"&&w.i)hs.push(d)}
   if($("ixp").checked){const cp=r.insertCell();cp.style.cssText="white-space:nowrap;font-size:12px;color:var(--mu);padding-right:8px";cp.textContent=w.p||""}
   const c2=r.insertCell();c2.style.cssText="white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere";const md=document.createElement("div");md.textContent=brk(w.b);c2.append(md);if(hm=="m")hs.push(md);
   const sx="white-space:normal;word-break:normal;overflow-wrap:anywhere;font-size:13px;margin-top:4px";
@@ -493,7 +525,7 @@ function face(){const x=Q[pos],w=x.w,c=$("card"),front=rev?w.b:w.f,back=rev?w.f:
  if($("pos").checked&&w.p){const t=document.createElement("div");t.textContent=w.p;t.style.cssText="position:absolute;left:12px;top:10px;font-size:12px;color:var(--mu);border:1px solid var(--bd);border-radius:999px;padding:0 9px;line-height:1.7";c.append(t)}
  if(flipped){const s=document.createElement("div");s.style.cssText="position:absolute;left:16px;right:16px;bottom:10px;max-height:90px;overflow:hidden;text-align:left";
   const add=(t,st)=>{if(!t)return;const d=document.createElement("div");d.textContent=t;d.style.cssText=st;d.style.whiteSpace="pre-line";s.append(d)};
-  add([ipaT(w.i),x.bk+" No."+x.n].filter(Boolean).join(" ・ "),"font-size:12px;color:var(--mu);text-align:center");
+  add([ipaT(w.i),w.g,x.bk+" No."+x.n].filter(Boolean).join(" ・ "),"font-size:12px;color:var(--mu);text-align:center");
   add(w.e,"font-size:14px;margin-top:4px");add(w.j,"font-size:12px;color:var(--mu);margin-top:2px");c.append(s)}
  autoSp()}
 let seen=false;
@@ -533,7 +565,7 @@ function czBuild(x){
  const blank=String(w.e).replace(czRe(core),(m,p1)=>p1+"＿＿＿＿＿");
  const sb=new Set([...sel]),cand=[];
  books.forEach((b,bi)=>b.words.forEach(v=>{const k=czClean(v.f);if(!k||norm(k)==norm(core)||norm(v.b)==norm(w.b))return;
-  cand.push({k,p:v.p||"",b:v.b,s:(b.name==x.bk?3:0)+(sb.has(bi)?.5:0)+(w.p&&v.p==w.p?1:0)+Math.random()*1.5})}));
+  cand.push({k,p:v.p||"",b:v.b,s:((w.g?v.g==w.g:b.name==x.bk)?3:0)+(sb.has(bi)?.5:0)+(w.p&&v.p==w.p?1:0)+Math.random()*1.5})}));
  cand.sort((a,b)=>b.s-a.s);
  const ch=[{k:core,p:w.p||"",b:w.b}],used=new Set([norm(core)]);
  for(const c of cand){if(used.has(norm(c.k)))continue;used.add(norm(c.k));ch.push({k:c.k,p:c.p,b:c.b});if(ch.length>=4)break}
@@ -586,7 +618,8 @@ document.addEventListener("keydown",e=>{if($("cz").classList.contains("hide")||e
  if(/^[1-9]$/.test(e.key)){czPick(+e.key-1)}
  else if(e.key=="ArrowRight"&&CZ.done){e.preventDefault();e.stopImmediatePropagation();czNext()}},true);
 
-const UK="tangocho:ui";let UI={ixp:true,cp:true,ixe:false,ixj:false,ixh:"",czh:false};try{Object.assign(UI,JSON.parse(localStorage.getItem(UK)||"{}"))}catch(e){}
+const UK="tangocho:ui";let UI={ixp:true,cp:true,ixe:false,ixj:false,ixh:"",czh:false,goff:[]};try{Object.assign(UI,JSON.parse(localStorage.getItem(UK)||"{}"))}catch(e){}
+gOff=new Set(Array.isArray(UI.goff)?UI.goff:[]);
 const saveUI=()=>{try{localStorage.setItem(UK,JSON.stringify(UI))}catch(e){}};
 $("czh").checked=!!UI.czh;$("czh").onchange=()=>{UI.czh=$("czh").checked;saveUI()};
 $("ixp").checked=UI.ixp;$("pos").checked=UI.cp;$("ixe").checked=!!UI.ixe;$("ixj").checked=!!UI.ixj;$("ixh").value=UI.ixh||"";if($("ixh").value!==(UI.ixh||""))$("ixh").value="";
