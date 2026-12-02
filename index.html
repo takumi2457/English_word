@@ -204,17 +204,17 @@ const PK=new Set();
 function pickerSync(box,set){
  box.querySelectorAll("input[data-i]").forEach(c=>{c.checked=set.has(+c.dataset.i)});
  box.querySelectorAll("input[data-gi]").forEach(c=>{const ids=c.dataset.gi.split(",").map(Number),n=ids.filter(i=>set.has(i)).length;c.checked=n==ids.length;c.indeterminate=n>0&&n<ids.length})}
-function pickerBuild(box,set,cb){
+function pickerBuild(box,set,cb,allowEmpty){
  box.innerHTML="";const groups=[],map=new Map();
  books.forEach((b,i)=>{const k=b.src||"";if(!k){groups.push({src:"",items:[i]});return}if(!map.has(k)){const g={src:k,items:[]};map.set(k,g);groups.push(g)}map.get(k).items.push(i)});
  const mk=i=>{const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.dataset.i=i;
-  c.onchange=()=>{if(c.checked)set.add(i);else set.delete(i);if(!set.size)set.add(i);pickerSync(box,set);cb()};l.append(c,books[i].name+"（"+books[i].words.length+"）");return l};
+  c.onchange=()=>{if(c.checked)set.add(i);else set.delete(i);if(!set.size&&!allowEmpty)set.add(i);pickerSync(box,set);cb()};l.append(c,books[i].name+"（"+books[i].words.length+"）");return l};
  groups.forEach(g=>{
   if(!g.src||g.items.length<2){g.items.forEach(i=>box.append(mk(i)));return}
   const d=document.createElement("details");d.style.flexBasis="100%";d.open=PK.has(g.src);d.ontoggle=()=>{if(d.open)PK.add(g.src);else PK.delete(g.src)};
   const sm=document.createElement("summary");sm.style.cssText="cursor:pointer;display:flex;gap:6px;align-items:center";
   const gc=document.createElement("input");gc.type="checkbox";gc.dataset.gi=g.items.join(",");gc.onclick=e=>e.stopPropagation();
-  gc.onchange=()=>{if(gc.checked)g.items.forEach(i=>set.add(i));else g.items.forEach(i=>set.delete(i));if(!set.size)set.add(g.items[0]);pickerSync(box,set);cb()};
+  gc.onchange=()=>{if(gc.checked)g.items.forEach(i=>set.add(i));else g.items.forEach(i=>set.delete(i));if(!set.size&&!allowEmpty)set.add(g.items[0]);pickerSync(box,set);cb()};
   const tx=document.createElement("span");tx.textContent="📁 "+g.src+"（"+g.items.length+"シート／"+g.items.reduce((a,i)=>a+books[i].words.length,0)+"語）";
   sm.append(gc,tx);d.append(sm);
   const inner=document.createElement("div");inner.className="chk";inner.style.cssText="margin:6px 0 6px 22px";g.items.forEach(i=>inner.append(mk(i)));d.append(inner);box.append(d)});
@@ -458,14 +458,14 @@ function hl(el,s,f){const core=String(f).replace(/\(.*?\)|（.*?）/g,"").trim()
  if(!m){el.textContent=s;return}
  el.append(s.slice(0,m.index));const sp=document.createElement("span");sp.style.cssText="font-weight:700;text-decoration:underline";sp.textContent=m[0];el.append(sp,s.slice(m.index+m[0].length))}
 function renderIndex(){const sb=$("ixs");
- ixSel=new Set([...(ixSel||[cur])].filter(i=>i<books.length));if(!ixSel.size)ixSel.add(cur<books.length?cur:0);
+ if(!ixSel)ixSel=new Set([cur<books.length?cur:0]);[...ixSel].forEach(i=>{if(i>=books.length)ixSel.delete(i)});
  const sig=books.map(b=>b.name+"\u0002"+(b.src||"")+"\u0002"+b.words.length).join("\u0001");
- if(sb.dataset.sig!==sig){sb.dataset.sig=sig;pickerBuild(sb,ixSel,()=>renderIndex())}else pickerSync(sb,ixSel);
+ if(sb.dataset.sig!==sig){sb.dataset.sig=sig;pickerBuild(sb,ixSel,()=>renderIndex(),true)}else pickerSync(sb,ixSel);
  renderGF("gfi",ixSel,()=>renderIndex());
  const{a:items,total}=ixItems(),abc=$("ixo").value=="abc",allB=ixSel.size>1,t=$("ixt");t.innerHTML="";ixRows=[];
  const first={};let lastBk=null,lastL=null,lastG=null;
  const hdr=txt=>{const r=t.insertRow(),c=r.insertCell();c.colSpan=6;c.style.cssText="background:var(--bg);font-weight:600;padding:4px 6px;color:var(--mu)";c.textContent=txt;return r};
- if(!items.length){const r=t.insertRow(),c=r.insertCell();c.colSpan=6;c.style.cssText="padding:14px;text-align:center;color:var(--mu)";c.textContent="該当する単語がありません"}
+ if(!items.length){const r=t.insertRow(),c=r.insertCell();c.colSpan=6;c.style.cssText="padding:14px;text-align:center;color:var(--mu)";c.textContent=ixSel.size?"該当する単語がありません":"上の「範囲」で、表示する単語帳を選んでください"}
  items.forEach(x=>{const w=x.w,L=ixLetter(w.f);let tg=null;
   if(abc){if(L!==lastL){const h=hdr(L);tg=h;if(!(L in first))first[L]=h;lastL=L}}
   else{if(allB&&x.bk!==lastBk){const h=hdr("📒 "+x.bk);lastBk=x.bk;lastG=null;if(!(L in first))first[L]=h}if(w.g&&w.g!==lastG){hdr("🏷 "+w.g);lastG=w.g}}
@@ -629,7 +629,7 @@ $("ixe").onchange=()=>{UI.ixe=$("ixe").checked;saveUI();renderIndex()};
 $("ixj").onchange=()=>{UI.ixj=$("ixj").checked;saveUI();renderIndex()};
 $("ixh").onchange=()=>{UI.ixh=$("ixh").value;saveUI();ixShown.clear();renderIndex();$("ixh").blur()};
 $("ixrv").onclick=()=>{if(!$("ixh").value)return;const it=ixItems().a,ks=it.map(x=>x.bk+"\u0001"+nk(x.w));if(ks.every(k=>ixShown.has(k)))ixShown.clear();else ks.forEach(k=>ixShown.add(k));renderIndex()};
-$("ixall").onclick=()=>{ixSel=ixSel&&ixSel.size===books.length?new Set([cur]):new Set(books.map((b,i)=>i));renderIndex()};
+$("ixall").onclick=()=>{if(!ixSel)ixSel=new Set();if(ixSel.size===books.length)ixSel.clear();else books.forEach((b,i)=>ixSel.add(i));renderIndex()};
 // ===== 索引：英字を打つとその位置へジャンプ（ABC順のとき） =====
 let tyBuf="",tyTm=null,flR=null;
 function flash(r){if(flR)flR.style.background="";flR=r;r.style.background="rgba(127,127,127,.28)";setTimeout(()=>{if(flR===r){r.style.background="";flR=null}},1500)}
