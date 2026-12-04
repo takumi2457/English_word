@@ -114,8 +114,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  <div class="box">
   <label>Excel／CSVを読み込み（シート＝単語帳。列：単語・意味・品詞・例文・例文訳。1行目に「覚えた」「読み方」「発音記号」と書いた列があれば、それも読み込みます）</label>
   <div class="chk">
-   <label><input type="radio" name="mode" value="rep" checked>入れ替え（ファイルの内容に置き換え。覚えた記録は引き継ぎ）</label>
-   <label><input type="radio" name="mode" value="add">追加（新しい単語だけ足す）</label>
+   <label><input type="radio" name="mode" value="upd" checked>更新（おすすめ：同じ名前のシートは中身を置き換え、新しいシートは追加。覚えた記録は引き継ぎ、ほかの単語帳はそのまま）</label>
+   <label><input type="radio" name="mode" value="add">追加（既存のシートに、新しい単語だけ足す）</label>
+   <label><input type="radio" name="mode" value="rep">全入れ替え（ファイルにない単語帳は削除。覚えた記録は引き継ぎ）</label>
   </div>
   <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv,.txt"><div id="shs" class="hide"><label style="margin-top:10px">読み込むシートを選んでください</label><div id="shl" class="chk"></div><button id="go" class="pri" style="width:100%">選んだシートを読み込む</button></div>
   <button id="expx" class="pri" style="width:100%;margin-top:12px">Excelに書き出し（全シート・覚えた記録つき）</button>
@@ -356,12 +357,37 @@ function ingest(wb,rep,names){const keep=books[cur].name,next=rep?[]:books,msg=[
  if(!tot){say("読み込める単語がありませんでした（1列目＝単語、2列目＝意味）");return}
  if(rep){books=next;cur=Math.max(0,books.findIndex(b=>b.name==keep));sel=new Set([cur])}
  save();all();say((rep?"入れ替え":"追加")+"読み込み完了\n"+msg.join("\n"))}
+// 更新：同じ名前のシートだけ中身を置き換える（覚えた記録は引き継ぐ）
+function ingestUpd(wb,names){const msg=[];let tot=0;
+ names.forEach(nm=>{const R=readRows(wb.Sheets[nm]),rows=R.rows,ki=R.k,ri=R.r,ii=R.i,gi=R.g;
+  let name=nm,note="",oi=books.findIndex(b=>b.name==nm),old=oi>=0?books[oi]:null;
+  if(old&&old.src&&PWn&&old.src!==PWn){name=nm+"（"+PWn+"）";oi=books.findIndex(b=>b.name==name);old=oi>=0?books[oi]:null;note="（同じ名前のシートが別ファイルにあるため、別名で登録）"}
+  const g=(r,i)=>i!=ki&&i!=ri&&i!=ii&&i!=gi&&r[i]!=null?String(r[i]).trim():"";
+  const items=[],seen=new Set();let d=0;
+  rows.forEach(r=>{const f=String(r[0]).trim(),m=String(r[1]||"").trim();if(!f||!m)return;const key=norm(f)+"\u0001"+norm(m);if(seen.has(key)){d++;return}seen.add(key);items.push({r,f,m,key})});
+  if(!items.length){msg.push("・"+nm+"：読み込める単語がありません");return}
+  const oldMap=new Map(old?old.words.map(w=>[nk(w),w]):[]),byF=new Map(),newF=new Map();
+  if(old)old.words.forEach(w=>{const k=norm(w.f);byF.set(k,(byF.get(k)||[]).concat([w]))});
+  items.forEach(x=>{const k=norm(x.f);newF.set(k,(newF.get(k)||0)+1)});
+  const used=new Set();
+  const words=items.map(x=>{const r=x.r;let o=oldMap.get(x.key)||null;
+   if(!o){const l=byF.get(norm(x.f))||[];if(l.length==1&&newF.get(norm(x.f))==1&&!seen.has(nk(l[0])))o=l[0]}
+   if(o)used.add(o);
+   let k=ki>=0&&OK.test(String(r[ki]||"").trim());if(!k&&o&&o.k)k=true;
+   return{f:x.f,b:x.m,k,p:g(r,2),e:g(r,3),j:g(r,4),r:(ri>=0?String(r[ri]||"").trim():"")||(o&&o.r)||"",i:(ii>=0?String(r[ii]||"").trim():"")||(o&&o.i)||"",g:gi>=0?String(r[gi]||"").trim():((o&&o.g)||""),rn:r.rn}});
+  const nb={name,words,src:PWn||(old&&old.src)||""},kept=used.size,added=words.length-kept,removed=old?old.words.length-kept:0;
+  if(old)books[oi]=nb;else books.push(nb);
+  tot+=words.length;
+  msg.push("・"+name+"："+words.length+"語"+(old?"（置き換え：新しい単語"+added+"語、なくなった単語"+removed+"語、そのまま残った単語"+kept+"語）":"（新規）")+note+(d?"（単語と意味が同じ重複"+d+"件はスキップ）":""))});
+ if(!tot){say("読み込める単語がありませんでした（1列目＝単語、2列目＝意味）\n"+msg.join("\n"));return}
+ if(cur>=books.length)cur=0;
+ save();all();say("更新読み込み完了\n"+msg.join("\n"))}
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;if(typeof XLSX=="undefined"){say("Excel読み込みの部品を取得できませんでした。通信状況を確認してください");e.target.value="";return}
  const fr=new FileReader();fr.onload=()=>{try{let wb;if(/\.(csv|txt)$/i.test(f.name)){let s;try{s=new TextDecoder("utf-8",{fatal:true}).decode(fr.result)}catch(x){s=new TextDecoder("shift_jis").decode(fr.result)}
   wb=XLSX.read(s.replace(/^\uFEFF/,""),{type:"string",raw:true});const nm=f.name.replace(/\.\w+$/,"");wb.Sheets[nm]=wb.Sheets[wb.SheetNames[0]];wb.SheetNames=[nm]}else wb=XLSX.read(new Uint8Array(fr.result),{type:"array"});
   PW=wb;PWn=f.name.replace(/\.\w+$/,"");const l=$("shl");l.innerHTML="";wb.SheetNames.forEach(nm=>{const lb=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=nm;c.checked=nm!="テスト";lb.append(c,nm);l.append(lb)});$("shs").classList.remove("hide");say("シートを選んで「選んだシートを読み込む」を押してください")}catch(x){say("読み込めませんでした。ファイル形式を確認してください")}e.target.value=""};fr.readAsArrayBuffer(f)};
 $("go").onclick=()=>{if(!PW)return;const names=[...$("shl").querySelectorAll("input:checked")].map(c=>c.value);if(!names.length){say("シートを1つ以上選んでください");return}
- const rep=document.querySelector("input[name=mode]:checked").value=="rep";ingest(PW,rep,names);PW=null;$("shs").classList.add("hide")};
+ const mode=document.querySelector("input[name=mode]:checked").value;if(mode=="upd")ingestUpd(PW,names);else ingest(PW,mode=="rep",names);PW=null;$("shs").classList.add("hide")};
 $("ddall").onclick=()=>{const m=new Map();books.forEach(b=>b.words.forEach((w,i)=>{const k=nk(w);if(!m.has(k))m.set(k,[]);m.get(k).push(b.name+" "+(i+1)+"番")}));const r=[...m].filter(x=>x[1].length>1).map(x=>"・"+x[0].replace("\u0001"," ／ ")+"："+x[1].join("、"));say(r.length?"重複が"+r.length+"件あります\n"+r.join("\n"):"全シートで重複はありません")};
 $("expx").onclick=async()=>{if(typeof XLSX=="undefined"){say("Excel書き出しの部品を取得できませんでした");return}
  const d=window.claude&&claude.use?await claude.use("downloads"):null;if(!d){say("この環境では保存機能を使えません。「CSVをコピー」をご利用ください");return}
