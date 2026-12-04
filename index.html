@@ -242,7 +242,8 @@ function begin(idx,isRetry){preSp=null;retry=!!isRetry;prac=$("prac").checked;no
  Q=(isRetry||$("shuf").checked?spread(idx):idx.slice());pos=0;missed=[];$("setup").classList.add("hide");$("result").classList.add("hide");$("quiz").classList.remove("hide");draw()}
 $("start").onclick=()=>{const w=pool();const a=Math.max(1,+$("from").value||1),b=Math.min(w.length,+$("to").value||w.length);rev=$("rev").checked;
  let idx=[];for(let i=a-1;i<b;i++)if(!$("only").checked||!w[i].w.k)idx.push(w[i]);
- if($("shuf").checked)idx.sort(()=>Math.random()-.5);begin(idx)};
+ if($("shuf").checked)idx=shuffle(idx);begin(idx)};
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function spread(a){const out=[],rest=a.slice();while(rest.length){let j=-1;for(let k=Math.min(5,out.length);k>=0&&j<0;k--){const rec=new Set(out.slice(out.length-k).map(x=>norm(x.w.f)));j=rest.findIndex(x=>!rec.has(norm(x.w.f)))}out.push(rest.splice(j<0?0:j,1)[0])}return out}
 function draw(){flipped=false;seen=false;const c=$("card");c.classList.remove("back");c.style.transform="";c.style.borderColor="";
  face();
@@ -638,7 +639,7 @@ function czEnd(){$("cz").classList.add("hide");$("czr").classList.remove("hide")
  CZ.miss.forEach(x=>{const d=document.createElement("div");d.style.cssText="padding:6px 0;border-top:1px solid var(--bd)";const a=document.createElement("b");a.textContent=x.w.f;d.append(a,"　"+[x.w.p,x.w.b].filter(Boolean).join("　"));m.append(d)})}
 $("czs0").onclick=()=>{const w=pool(),a=Math.max(1,+$("from").value||1),b=Math.min(w.length,+$("to").value||w.length);
  let idx=[];for(let i=a-1;i<b;i++)if(!$("only").checked||!w[i].w.k)idx.push(w[i]);
- if($("shuf").checked)idx=spread(idx.sort(()=>Math.random()-.5));czStart(idx)};
+ if($("shuf").checked)idx=spread(shuffle(idx));czStart(idx)};
 $("czq").onclick=czExit;$("czhm").onclick=czExit;$("czag").onclick=()=>czStart(CZ.miss.slice(),true);
 document.addEventListener("keydown",e=>{if($("cz").classList.contains("hide")||e.ctrlKey||e.metaKey||e.altKey)return;
  if(/^[1-9]$/.test(e.key)){czPick(+e.key-1)}
