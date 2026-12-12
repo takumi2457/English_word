@@ -60,6 +60,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
    <div><label>終了番号</label><input type="number" id="to" min="1" value="10"></div>
   </div>
   <p class="mu" id="total"></p>
+  <label>出題数（空欄なら範囲の全部）</label><input type="number" id="qn" min="1" placeholder="例：20">
+  <p class="mu" style="margin:4px 0 10px;font-size:12px">範囲の中からランダムに選びます。まだ出題されていない単語を優先します。</p>
   <div class="chk">
    <label><input type="checkbox" id="shuf" checked>シャッフル</label>
    <label><input type="checkbox" id="only">まだ覚えていないものだけ</label>
@@ -242,7 +244,15 @@ function begin(idx,isRetry){preSp=null;retry=!!isRetry;prac=$("prac").checked;no
  Q=(isRetry||$("shuf").checked?spread(idx):idx.slice());pos=0;missed=[];$("setup").classList.add("hide");$("result").classList.add("hide");$("quiz").classList.remove("hide");draw()}
 $("start").onclick=()=>{const w=pool();const a=Math.max(1,+$("from").value||1),b=Math.min(w.length,+$("to").value||w.length);rev=$("rev").checked;
  let idx=[];for(let i=a-1;i<b;i++)if(!$("only").checked||!w[i].w.k)idx.push(w[i]);
- if($("shuf").checked)idx=shuffle(idx);begin(idx)};
+ idx=pick(idx);if($("shuf").checked)idx=shuffle(idx);begin(idx)};
+// ===== 出題数の指定：出題回数が少ない単語から選ぶ =====
+const HK="tangocho:hist",hkey=x=>x.bk+"\t"+norm(x.w.f)+"\t"+norm(x.w.b);
+function loadHist(){try{return JSON.parse(localStorage.getItem(HK)||"{}")||{}}catch(e){return{}}}
+function addHist(x){try{const h=loadHist(),k=hkey(x);h[k]=(h[k]||0)+1;localStorage.setItem(HK,JSON.stringify(h))}catch(e){}}
+const qnum=()=>Math.max(0,Math.floor(+$("qn").value||0));
+function pick(a){const n=qnum();if(!n||n>=a.length)return a;const h=loadHist();
+ const got=new Set(shuffle(a).sort((x,y)=>(h[hkey(x)]||0)-(h[hkey(y)]||0)).slice(0,n));return a.filter(x=>got.has(x))}
+$("qn").oninput=()=>{UI.qn=$("qn").value;saveUI()};
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function spread(a){const out=[],rest=a.slice();while(rest.length){let j=-1;for(let k=Math.min(5,out.length);k>=0&&j<0;k--){const rec=new Set(out.slice(out.length-k).map(x=>norm(x.w.f)));j=rest.findIndex(x=>!rec.has(norm(x.w.f)))}out.push(rest.splice(j<0?0:j,1)[0])}return out}
 function draw(){flipped=false;seen=false;const c=$("card");c.classList.remove("back");c.style.transform="";c.style.borderColor="";
@@ -259,7 +269,7 @@ cd.addEventListener("pointermove",e=>{if(!drag)return;dx=e.clientX-sx;dy=e.clien
 function endDrag(e){if(!drag)return;drag=false;if(e&&e.type=="pointerup"){dx=e.clientX-sx;dy=e.clientY-sy}const fl=Math.hypot(dx,dy)/Math.max(1,Date.now()-t0)>.35;if(dx>60||(fl&&dx>25))fly(1);else if(dx<-60||(fl&&dx<-25))fly(-1);else{cd.classList.remove("drag");cd.style.transform="";cd.style.borderColor="";if(!moved)flip()}}
 cd.addEventListener("pointerup",endDrag);cd.addEventListener("pointercancel",endDrag);
 let busy=false;function fly(d,dn){if(busy||Date.now()-lastAns<350)return;if(!seen){cd.classList.remove("drag");cd.style.transform="";cd.style.borderColor="";nudge();return}busy=true;lastAns=Date.now();sfx(d>0);preSpeak();cd.classList.remove("drag");cd.style.borderColor=d>0?"var(--ok)":"var(--ng)";cd.style.transform=dn?"translateY(520px)":"translateX("+d*500+"px) rotate("+d*25+"deg)";setTimeout(()=>{cd.classList.add("drag");busy=false;answer(d>0)},120)}
-function answer(ok){if($("quiz").classList.contains("hide"))return;const x=Q[pos];if(!noRec){x.w.k=ok;dirty++}if(!ok)missed.push(x);save();banner();pos++;saveSess();
+function answer(ok){if($("quiz").classList.contains("hide"))return;const x=Q[pos];if(!noRec){addHist(x);x.w.k=ok;dirty++}if(!ok)missed.push(x);save();banner();pos++;saveSess();
  if(pos>=Q.length){$("quiz").classList.add("hide");$("result").classList.remove("hide");$("rtxt").textContent=prac?Q.length+"問中 "+(Q.length-missed.length)+"問できました。練習モードなので、記録は変わりません。":retry?Q.length+"問中 "+(Q.length-missed.length)+"問できました。復習なので「覚えた」の記録は変わりません。":Q.length+"問中 "+(Q.length-missed.length)+"問「覚えた」";renderMissed();$("again").classList.toggle("hide",!missed.length);if(kb)setTimeout(()=>{try{$("home").focus({preventScroll:true})}catch(e){}},0)}else draw()}
 $("bOk").onclick=()=>fly(1);$("bNg").onclick=()=>fly(-1);
 $("quit").onclick=()=>{$("quiz").classList.add("hide");$("setup").classList.remove("hide");refresh()};
@@ -604,7 +614,7 @@ function czBuild(x){
 function czStart(idx,retry){
  const q=[];let skip=0;idx.forEach(x=>{const r=czBuild(x);if(r)q.push(r);else skip++});
  if(!q.length){$("total").textContent="穴埋めに使える単語がありません。例文が入っていて、例文の中に見出し語がそのままの形で含まれている単語だけが出題されます。";return}
- CZ={q,pos:0,miss:[],done:false,skip,t:0};
+ CZ={q,pos:0,miss:[],done:false,skip,t:0,retry:!!retry};
  $("setup").classList.add("hide");$("result").classList.add("hide");$("quiz").classList.add("hide");$("czr").classList.add("hide");$("cz").classList.remove("hide");$("nv").classList.add("hide");czDraw()}
 function czExit(){$("cz").classList.add("hide");$("czr").classList.add("hide");$("setup").classList.remove("hide");$("nv").classList.remove("hide");refresh()}
 function czDraw(){const o=CZ.q[CZ.pos],w=o.x.w;CZ.done=false;CZ.t=Date.now();
@@ -617,7 +627,7 @@ function czDraw(){const o=CZ.q[CZ.pos],w=o.x.w;CZ.done=false;CZ.t=Date.now();
  $("czf").innerHTML=""}
 function czPick(i){
  if(CZ.done||Date.now()-CZ.t<400)return;const o=CZ.q[CZ.pos];if(!o||i<0||i>=o.ch.length)return;
- CZ.done=true;const ok=i==o.ans,w=o.x.w;if(!ok)CZ.miss.push(o.x);sfx(ok);
+ CZ.done=true;const ok=i==o.ans,w=o.x.w;if(!ok)CZ.miss.push(o.x);if(!CZ.retry&&!$("prac").checked)addHist(o.x);sfx(ok);
  [...$("czo").children].forEach((b,k)=>{b.disabled=true;b.style.opacity=1;if(k==o.ans){b.style.borderColor="var(--ok)";b.style.color="var(--ok)";b.style.fontWeight="600"}else if(k==i){b.style.borderColor="var(--ng)";b.style.color="var(--ng)"}});
  const f=$("czf");f.innerHTML="";const add=(t,st)=>{const d=document.createElement("div");d.style.cssText=st;d.textContent=t;f.append(d);return d};
  add(ok?"正解！":"不正解（正解：" +o.ch[o.ans].t+"）","margin-top:14px;font-weight:600;color:"+(ok?"var(--ok)":"var(--ng)"));
@@ -639,6 +649,7 @@ function czEnd(){$("cz").classList.add("hide");$("czr").classList.remove("hide")
  CZ.miss.forEach(x=>{const d=document.createElement("div");d.style.cssText="padding:6px 0;border-top:1px solid var(--bd)";const a=document.createElement("b");a.textContent=x.w.f;d.append(a,"　"+[x.w.p,x.w.b].filter(Boolean).join("　"));m.append(d)})}
 $("czs0").onclick=()=>{const w=pool(),a=Math.max(1,+$("from").value||1),b=Math.min(w.length,+$("to").value||w.length);
  let idx=[];for(let i=a-1;i<b;i++)if(!$("only").checked||!w[i].w.k)idx.push(w[i]);
+ if(qnum())idx=pick(idx.filter(x=>{const k=czClean(x.w.f);return x.w.e&&k&&czRe(k).test(String(x.w.e))}));
  if($("shuf").checked)idx=spread(shuffle(idx));czStart(idx)};
 $("czq").onclick=czExit;$("czhm").onclick=czExit;$("czag").onclick=()=>czStart(CZ.miss.slice(),true);
 document.addEventListener("keydown",e=>{if($("cz").classList.contains("hide")||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -647,6 +658,7 @@ document.addEventListener("keydown",e=>{if($("cz").classList.contains("hide")||e
 
 const UK="tangocho:ui";let UI={ixp:true,cp:true,ixe:false,ixj:false,ixh:"",czh:false,goff:[]};try{Object.assign(UI,JSON.parse(localStorage.getItem(UK)||"{}"))}catch(e){}
 gOff=new Set(Array.isArray(UI.goff)?UI.goff:[]);
+$("qn").value=UI.qn||"";
 const saveUI=()=>{try{localStorage.setItem(UK,JSON.stringify(UI))}catch(e){}};
 $("czh").checked=!!UI.czh;$("czh").onchange=()=>{UI.czh=$("czh").checked;saveUI()};
 $("ixp").checked=UI.ixp;$("pos").checked=UI.cp;$("ixe").checked=!!UI.ixe;$("ixj").checked=!!UI.ixj;$("ixh").value=UI.ixh||"";if($("ixh").value!==(UI.ixh||""))$("ixh").value="";
