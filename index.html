@@ -548,7 +548,7 @@ function face(){const x=Q[pos],w=x.w,c=$("card"),front=rev?w.b:w.f,back=rev?w.f:
  const add=(t,st)=>{if(!t)return;const d=document.createElement("div");d.textContent=t;d.style.cssText=st;d.style.whiteSpace="pre-line";s.append(d)};
  if(flipped){add(w.p,"font-size:13px;color:var(--mu);margin-top:2px");add(w.e,"font-size:15px;margin-top:12px;text-align:left;width:100%");add(w.j,"font-size:13px;color:var(--mu);margin-top:4px;text-align:left;width:100%");add(x.bk+" No."+x.n,"font-size:12px;color:var(--mu);margin-top:12px")}
  autoSp()}
-function brk(t){return String(t).replace(/([・、；;／])/g,"$1\u200B").replace(/([〜～])/g,"\u200B$1\u2060")}
+function brk(t){return String(t).replace(/([・、；;／])/g,"$1\u200B").replace(/([〜～])/g,"\u200B$1\u2060").replace(/([（(])/g,"\u2060$1").replace(/([）)])/g,"$1\u2060")}
 function fitFs(t,cw){const avail=Math.max(120,(cw||300)-36),segs=String(t).split("\n");
  for(const f of[40,34,28,22,18,15]){const maxL=Math.floor(120/(f*1.35));let L=0;
   for(const sg of segs){let cur=0,n=1;for(const tk of sg.split("\u200B")){let tw=0;for(const ch of tk){if(ch==="\u2060")continue;tw+=(ch.charCodeAt(0)>255?1:.55)*f}tw*=1.04;
